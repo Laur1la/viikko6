@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    kotlin("kapt")
 }
 
 android {
@@ -63,6 +64,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended:1.6.0") // latest version
     implementation("androidx.compose.material3:material3:1.2.0") // your version
     implementation("androidx.compose.material:material-icons-extended:1.5.0") // ← needed for Icons.*
+    implementation("androidx.room:room-runtime:2.6.0")
+    implementation("androidx.room:room-ktx:2.6.0")
+    kapt("androidx.room:room-compiler:2.6.0")
 
 
     testImplementation(libs.junit)

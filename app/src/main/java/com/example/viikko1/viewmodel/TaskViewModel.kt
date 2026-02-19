@@ -1,67 +1,59 @@
 package com.example.viikko1.viewmodel
 
 import androidx.lifecycle.ViewModel
-import com.example.viikko1.model.MockData
+import androidx.lifecycle.viewModelScope
+import com.example.viikko1.data.model.TaskEntity
+import com.example.viikko1.data.repository.TaskRepository
 import com.example.viikko1.model.Task
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
 
-class TaskViewModel : ViewModel() {
+class TaskViewModel(private val repository: TaskRepository) : ViewModel() {
 
-    private val allTasks = MutableStateFlow(MockData.taskList)
-    private val _tasks = MutableStateFlow(MockData.taskList)
-    val tasks: StateFlow<List<Task>> = _tasks
-    val selectedTask = MutableStateFlow<Task?>(null)
-    private var currentFilter: ((Task) -> Boolean)? = null
+    private val _selectedTask = MutableStateFlow<Task?>(null)
+    val selectedTask: StateFlow<Task?> = _selectedTask
 
-    fun addTask(task: Task) {
-        allTasks.update { it + task }
-        refreshTasks()
+    // Use StateFlows for filters and sorting
+    private val _filterDone = MutableStateFlow<Boolean?>(null)
+    private val _sortByDate = MutableStateFlow(false)
+
+    // Convert Room entities to UI tasks
+    private val tasksFlow: Flow<List<Task>> = repository.allTasks.map { list ->
+        list.map { it.toTask() }
     }
 
-    fun toggleDone(id: Int) {
-        allTasks.update {
-            it.map { task -> if (task.id == id) task.copy(done = !task.done) else task }
+    // Combine tasks with filters and sorting
+    val tasks: StateFlow<List<Task>> = combine(
+        tasksFlow,
+        _filterDone,
+        _sortByDate
+    ) { list, filterDone, sortByDate ->
+        var result = list
+        filterDone?.let { done -> result = result.filter { it.done == done } }
+        if (sortByDate) result = result.sortedBy { it.dueDate }
+        result
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    /** CRUD **/
+    fun addTask(task: Task) = viewModelScope.launch { repository.addTask(task.toEntity()) }
+    fun updateTask(task: Task) = viewModelScope.launch { repository.updateTask(task.toEntity()) }
+    fun removeTask(id: Int) = viewModelScope.launch {
+        tasks.value.find { it.id == id }?.let { repository.removeTask(it.toEntity()) }
+    }
+    fun toggleDone(id: Int) = viewModelScope.launch {
+        tasks.value.find { it.id == id }?.let {
+            repository.updateTask(it.copy(done = !it.done).toEntity())
         }
-        refreshTasks()
     }
+    fun openTask(id: Int) { _selectedTask.value = tasks.value.find { it.id == id } }
+    fun closeTaskDialog() { _selectedTask.value = null }
 
-    fun removeTask(id: Int) {
-        allTasks.update { it.filterNot { task -> task.id == id } }
-        refreshTasks()
-    }
+    /** Filters **/
+    fun showAll() { _filterDone.value = null }
+    fun filterByDone(done: Boolean) { _filterDone.value = done }
+    fun sortByDueDate() { _sortByDate.value = true }
 
-    fun updateTask(updatedTask: Task) {
-        allTasks.update {
-            it.map { task -> if (task.id == updatedTask.id) updatedTask else task }
-        }
-        refreshTasks()
-    }
-
-    fun showAll() {
-        currentFilter = null
-        refreshTasks()
-    }
-
-    fun filterByDone(done: Boolean) {
-        currentFilter = { task -> task.done == done }
-        refreshTasks()
-    }
-
-    fun sortByDueDate() {
-        _tasks.value = _tasks.value.sortedBy { it.dueDate }
-    }
-
-    fun openTask(id: Int) {
-        selectedTask.value = allTasks.value.find { it.id == id }
-    }
-
-    fun closeTaskDialog() {
-        selectedTask.value = null
-    }
-
-    private fun refreshTasks() {
-        _tasks.value = allTasks.value.filter { currentFilter?.invoke(it) ?: true }
-    }
+    /** Mapping functions **/
+    private fun TaskEntity.toTask(): Task = Task(id, title, description, priority, dueDate, done)
+    private fun Task.toEntity(): TaskEntity = TaskEntity(id, title, description, priority, dueDate, done)
 }
